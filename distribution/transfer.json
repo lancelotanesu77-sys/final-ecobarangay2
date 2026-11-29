@@ -1,0 +1,21 @@
+{
+  "version": "1.0.1",
+  "sourceBaseUrl": null,
+  "assets": [
+    {
+      "name": "EcoBarangay-1.0.1-universal.dmg",
+      "size": 225507563,
+      "sha256": "c11897af396486f29cf1908dc6db7363403d825fdf47758792221b1ed2a331e8"
+    },
+    {
+      "name": "EcoBarangay-1.0.1-windows-x64-setup.exe",
+      "size": 121356994,
+      "sha256": "8f2d4cc08dfc05dff687149287c36cbfd4f8fdbc48544be4676b27d6bcf8071a"
+    },
+    {
+      "name": "EcoBarangay-1.0.1.apk",
+      "size": 45533,
+      "sha256": "f846dec1da13855265bdb2d1d033bcfc3ff21f9d40a307a9314a1db9fd93f23d"
+    }
+  ]
+}

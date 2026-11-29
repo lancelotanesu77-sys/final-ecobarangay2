@@ -1,0 +1,59 @@
+name: Publish EcoBarangay installers
+on:
+  push:
+    branches: [codex/app-downloads]
+    paths: [distribution/transfer.json, .github/workflows/publish-downloads.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const fs=require('node:fs'),crypto=require('node:crypto');
+            const {Readable}=require('node:stream'),{pipeline}=require('node:stream/promises');
+            const config=JSON.parse(fs.readFileSync('distribution/transfer.json','utf8'));
+            if(!config.sourceBaseUrl){core.info('Transfer endpoint cleared; published releases are retained.');return;}
+            const base=new URL(config.sourceBaseUrl);
+            if(base.protocol!=='https:'||!base.hostname.endsWith('.trycloudflare.com'))throw Error('Unexpected temporary transfer origin');
+            if(config.assets.length!==3||!['apk','dmg','exe'].every(ext=>config.assets.some(a=>a.name.endsWith('.'+ext))))throw Error('Three verified installers are required');
+            fs.mkdirSync('verified',{recursive:true});
+            const tag='apps-v'+config.version;let release;
+            try{release=(await github.rest.repos.getReleaseByTag({...context.repo,tag})).data;}
+            catch(error){if(error.status!==404)throw error;release=(await github.rest.repos.listReleases({...context.repo,per_page:100})).data.find(item=>item.tag_name===tag&&item.draft);if(!release)release=(await github.rest.repos.createRelease({...context.repo,tag_name:tag,target_commitish:context.sha,name:'EcoBarangay '+config.version+' — Preview installers',draft:true,prerelease:true})).data;}
+            await Promise.all(config.assets.map(async asset=>{
+              if(!/^EcoBarangay-[a-zA-Z0-9.-]+$/.test(asset.name)||!/^[a-f0-9]{64}$/.test(asset.sha256))throw Error('Invalid asset metadata');
+              const existing=release.assets.find(item=>item.name===asset.name);
+              if(existing){if(existing.digest!=='sha256:'+asset.sha256)throw Error('Immutable installer mismatch');core.info('Retained verified '+asset.name);return;}
+              const filename='verified/'+asset.name;
+              for(let attempt=1;attempt<=20;attempt++){
+                try{
+                  let offset=fs.existsSync(filename)?fs.statSync(filename).size:0;
+                  while(offset<asset.size){
+                    const end=Math.min(asset.size-1,offset+8388608-1);
+                    const response=await fetch(new URL('/'+asset.name,base),{headers:{Range:'bytes='+offset+'-'+end}});if(!response.ok)throw Error('Transfer HTTP '+response.status);
+                    const append=offset>0&&response.status===206;
+                    if(append&&!response.headers.get('content-range')?.startsWith('bytes '+offset+'-'))throw Error('Unexpected resume range');
+                    await pipeline(Readable.fromWeb(response.body),fs.createWriteStream(filename,{flags:append?'a':'w'}));
+                    offset=fs.statSync(filename).size;
+                  }
+                  const hash=crypto.createHash('sha256');for await(const chunk of fs.createReadStream(filename))hash.update(chunk);
+                  if(fs.statSync(filename).size!==asset.size||hash.digest('hex')!==asset.sha256){fs.rmSync(filename);throw Error('Installer integrity mismatch');}
+                  core.info('Verified '+asset.name);
+                  const data=fs.readFileSync(filename);
+                  await github.rest.repos.uploadReleaseAsset({...context.repo,release_id:release.id,name:asset.name,data,headers:{'content-type':'application/octet-stream','content-length':data.length}});
+                  core.info('Stored verified '+asset.name);return;
+                }catch(error){core.info('Retry '+attempt+' for '+asset.name+': '+error.message);if(attempt===20)throw error;await new Promise(resolve=>setTimeout(resolve,Math.min(30000,attempt*5000)));}
+              }
+            }));
+            const body='EcoBarangay installers. Download options are available at https://ecobarangay.pages.dev/#downloads. Internet is required.\n\nAndroid is release-signed with the project key. Mac and Windows are unsigned previews: macOS can block the unnotarized app and Windows can show an unverified-publisher warning. Browser installation is also available. iPhone/iPad installation uses Safari → Share → Add to Home Screen.\n\nThe packages passed Android emulator launch, Windows installation/launch, and Mac DMG installation/launch checks.\n\nSHA-256:\n'+config.assets.map(a=>'`'+a.name+'`\n`'+a.sha256+'`').join('\n\n');
+            await github.rest.repos.updateRelease({...context.repo,release_id:release.id,draft:false,prerelease:true,body});
+            core.info('Public installer release published: '+tag);
