@@ -28,7 +28,7 @@ jobs:
             fs.mkdirSync('verified',{recursive:true});
             const tag='apps-v'+config.version;let release;
             try{release=(await github.rest.repos.getReleaseByTag({...context.repo,tag})).data;}
-            catch(error){if(error.status!==404)throw error;release=(await github.rest.repos.createRelease({...context.repo,tag_name:tag,target_commitish:context.sha,name:'EcoBarangay '+config.version+' — Preview installers',draft:true,prerelease:true})).data;}
+            catch(error){if(error.status!==404)throw error;release=(await github.rest.repos.listReleases({...context.repo,per_page:100})).data.find(item=>item.tag_name===tag&&item.draft);if(!release)release=(await github.rest.repos.createRelease({...context.repo,tag_name:tag,target_commitish:context.sha,name:'EcoBarangay '+config.version+' — Preview installers',draft:true,prerelease:true})).data;}
             await Promise.all(config.assets.map(async asset=>{
               if(!/^EcoBarangay-[a-zA-Z0-9.-]+$/.test(asset.name)||!/^[a-f0-9]{64}$/.test(asset.sha256))throw Error('Invalid asset metadata');
               const existing=release.assets.find(item=>item.name===asset.name);
